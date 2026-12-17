@@ -1,0 +1,57 @@
+name: Build doit.sh Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    name: Test & Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Download JetBrains Mono font files (if missing)
+        run: |
+          mkdir -p app/src/main/res/font
+          if [ ! -f app/src/main/res/font/jetbrains_mono_regular.ttf ]; then
+            curl -fsSL https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/fonts/ttf/JetBrainsMono-Regular.ttf \
+              -o app/src/main/res/font/jetbrains_mono_regular.ttf
+          fi
+          if [ ! -f app/src/main/res/font/jetbrains_mono_medium.ttf ]; then
+            curl -fsSL https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/fonts/ttf/JetBrainsMono-Medium.ttf \
+              -o app/src/main/res/font/jetbrains_mono_medium.ttf
+          fi
+          if [ ! -f app/src/main/res/font/jetbrains_mono_bold.ttf ]; then
+            curl -fsSL https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/fonts/ttf/JetBrainsMono-Bold.ttf \
+              -o app/src/main/res/font/jetbrains_mono_bold.ttf
+          fi
+
+      - name: Run Parser Unit Tests
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Assemble Debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: doit-sh-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

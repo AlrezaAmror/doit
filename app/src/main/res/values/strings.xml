@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">doit.sh</string>
+    <string name="notification_listener_label">doit.sh Auto Ledger Listener</string>
+</resources>
