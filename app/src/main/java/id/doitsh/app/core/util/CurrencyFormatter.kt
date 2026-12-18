@@ -9,12 +9,15 @@ import java.util.Locale
 
 object CurrencyFormatter {
     private val indonesiaLocale = Locale("id", "ID")
-    private val formatter: NumberFormat = NumberFormat.getCurrencyInstance(indonesiaLocale).apply {
-        maximumFractionDigits = 0
-        minimumFractionDigits = 0
+    private val formatterThreadLocal: ThreadLocal<NumberFormat> = ThreadLocal.withInitial {
+        NumberFormat.getCurrencyInstance(indonesiaLocale).apply {
+            maximumFractionDigits = 0
+            minimumFractionDigits = 0
+        }
     }
 
     fun formatIdr(amountIdr: Long, showPlusSign: Boolean = false): String {
+        val formatter = formatterThreadLocal.get()!!
         val absFormatted = formatter.format(kotlin.math.abs(amountIdr)).replace("Rp", "Rp ")
             .replace("  ", " ")
         return when {

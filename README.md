@@ -1,6 +1,6 @@
 # doit.sh — Terminal Personal Finance Ledger (Android Native)
 
-Aplikasi pencatatan keuangan pribadi Android bertema terminal/command-line yang dibangun dengan **Kotlin + Jetpack Compose (Material3 override penuh)**, **Hilt**, **Room (SQLite)**, dan **DataStore**. Seluruh data tersimpan 100% lokal di perangkat tanpa izin jaringan (`INTERNET` tidak dideklarasikan di `AndroidManifest.xml`).
+Aplikasi pencatatan keuangan pribadi Android bertema terminal/command-line yang dibangun dengan **Kotlin + Jetpack Compose (Material3 override penuh)**, **Hilt**, **Room (SQLite)**, dan **DataStore**. Seluruh data ledger tersimpan 100% lokal di perangkat; izin `INTERNET` hanya digunakan untuk fitur opsional **Scan Struk (ML Kit OCR + DeepSeek)** dan asisten **doit.ai** menggunakan API key DeepSeek milik pengguna sendiri.
 
 ---
 
@@ -19,18 +19,21 @@ android/app/src/main/java/id/doitsh/app/
 │   │   │                               # UnparsedLogEntity, WhitelistedPackageEntity
 │   │   └── dao/                        # AccountDao, TransactionDao, BudgetAndCategoryDao, RulesDao, NotificationInboxDao
 │   ├── datastore/
-│   │   └── SettingsDataStore.kt        # Preferences DataStore (scanline, typewriter, retensi 1-7 hari, PIN hash, biometric)
+│   │   ├── SettingsDataStore.kt        # Preferences DataStore (scanline, typewriter, retensi 1-7 hari, PIN PBKDF2, biometric)
+│   │   └── SecureApiKeyStore.kt        # EncryptedSharedPreferences (AES-256-GCM) untuk DeepSeek API key pengguna
 │   ├── designsystem/
 │   │   ├── TerminalTheme.kt            # #0D1117 bg, #00FF41 phosphor, #FFB000 amber, #FF5555 red, #8BE9FD cyan, 0dp shapes
 │   │   └── AsciiComponents.kt          # AsciiBox (┌─┐ │ └─┘), ShellPromptHeader, AsciiProgressBar, CommandBar, ScanlineOverlay
 │   ├── di/
 │   │   └── DatabaseModule.kt           # Hilt module penyedia Room & DAO + seed awal
 │   └── util/
-│       ├── CurrencyFormatter.kt        # Format Rupiah locale id-ID & utilitas tanggal
+│       ├── CurrencyFormatter.kt        # Format Rupiah locale id-ID (thread-safe) & utilitas tanggal
 │       └── DeduplicationHasher.kt      # SHA-256(package + normalizedText + bucket 2 menit)
 ├── data/
 │   ├── backup/
 │   │   └── BackupAndCsvManager.kt      # Ekspor/Impor CSV + backup lokal terenkripsi AES-256-GCM (.dshbak)
+│   ├── remote/
+│   │   └── DeepSeekClient.kt           # Client HTTPS opsional untuk ekstraksi struk & chatbot doit.ai
 │   └── repository/
 │       └── LedgerRepository.kt         # Transaksi atomik Room, rekonsiliasi saldo, alert budget lokal 80%/100%
 ├── domain/
@@ -49,6 +52,8 @@ android/app/src/main/java/id/doitsh/app/
     ├── report/                         # ReportScreen & ReportViewModel (ringkasan harian/mingguan/bulanan + ASCII bar)
     ├── budget/                         # BudgetScreen & BudgetViewModel (limit kategori + warning 80%/100%)
     ├── rules/                          # RulesScreen & RulesViewModel (kelola regex, whitelist package, auto-approve, keyword kategori)
+    ├── scan/                           # ScanReceiptScreen & ScanReceiptViewModel (ML Kit OCR + DeepSeek)
+    ├── profile/                        # ProfileScreen (identitas shell, API key DeepSeek, reset data)
     └── settings/                       # SettingsScreen & SettingsViewModel (efek CRT, privasi 7 hari, biometric/PIN, CSV, AES backup)
 ```
 
@@ -87,4 +92,4 @@ Aturan parser disimpan di tabel Room `parser_rules` dan bisa ditambah langsung d
    - Pastikan pengguna menonaktifkan Battery Optimization melalui tombol onboarding (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`).
    - Pada MIUI/ColorOS/FuntouchOS, pengguna mungkin perlu mengaktifkan *Autostart* dan mengunci (`Lock`) aplikasi di Recent Apps.
    - `HomeScreen` mendeteksi secara aktif bila service terputus (`isServiceConnected == false`) dan menampilkan banner peringatan `[REBIND SERVICE]`.
-3. **Privasi & Keamanan**: Tidak ada `android.permission.INTERNET`, cloud backup Android dimatikan (`allowBackup="false"`), hanya package whitelist yang diproses, dan teks notifikasi mentah otomatis di-redact maksimal dalam 7 hari.
+3. **Privasi & Keamanan**: Data ledger tersimpan lokal (cloud backup Android dimatikan via `allowBackup="false"`), izin `INTERNET` hanya aktif saat pengguna memakai fitur opsional Scan Struk/doit.ai (DeepSeek), hanya package whitelist yang diproses, notifikasi OTP/kode verifikasi difilter agar tidak disimpan ke `unparsed_logs`, dan teks notifikasi mentah otomatis di-redact maksimal dalam 7 hari.

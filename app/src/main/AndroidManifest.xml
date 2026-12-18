@@ -58,12 +58,13 @@
                 android:value="conversations|alerting|silent" />
         </service>
 
-        <!-- Receiver untuk rebind NotificationListenerService setelah device boot -->
+        <!-- Receiver untuk rebind NotificationListenerService setelah device boot atau update APK -->
         <receiver
             android:name=".feature.notification.BootCompletedReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

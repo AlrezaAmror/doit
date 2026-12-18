@@ -12,8 +12,68 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
+
+object PinHasher {
+    private const val PREFIX = "pbkdf2:"
+    private const val ITERATIONS = 65_536
+    private const val KEY_LENGTH_BITS = 256
+    private const val SALT_BYTES = 16
+
+    fun hash(pin: String): String {
+        val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
+        val derived = derivePbkdf2(pin, salt)
+        return "$PREFIX${salt.toHex()}:${derived.toHex()}"
+    }
+
+    fun verify(rawPin: String, storedHash: String?): Boolean {
+        if (storedHash.isNullOrBlank()) return false
+        return if (storedHash.startsWith(PREFIX)) {
+            val parts = storedHash.removePrefix(PREFIX).split(":")
+            if (parts.size != 2) return false
+            val salt = parts[0].hexToBytesOrNull() ?: return false
+            val expected = parts[1].hexToBytesOrNull() ?: return false
+            val actual = derivePbkdf2(rawPin, salt)
+            MessageDigest.isEqual(actual, expected)
+        } else {
+            // Kompatibilitas mundur dengan format hash SHA-256 lama
+            val legacyActual = legacySha256(rawPin).toByteArray(Charsets.UTF_8)
+            val legacyExpected = storedHash.toByteArray(Charsets.UTF_8)
+            MessageDigest.isEqual(legacyActual, legacyExpected)
+        }
+    }
+
+    internal fun legacySha256(pin: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("doitsh_salt_$pin".toByteArray(Charsets.UTF_8))
+        return digest.toHex()
+    }
+
+    private fun derivePbkdf2(pin: String, salt: ByteArray): ByteArray {
+        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val spec = PBEKeySpec(pin.toCharArray(), salt, ITERATIONS, KEY_LENGTH_BITS)
+        return try {
+            factory.generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun String.hexToBytesOrNull(): ByteArray? {
+        if (length % 2 != 0) return null
+        return runCatching {
+            ByteArray(length / 2) { idx ->
+                substring(idx * 2, idx * 2 + 2).toInt(16).toByte()
+            }
+        }.getOrNull()
+    }
+}
 
 private val Context.doitDataStore: DataStore<Preferences> by preferencesDataStore(name = "doit_sh_settings")
 
@@ -86,7 +146,7 @@ class SettingsDataStore @Inject constructor(
             if (pin.isNullOrBlank()) {
                 prefs.remove(Keys.PIN_HASH)
             } else {
-                prefs[Keys.PIN_HASH] = hashPin(pin)
+                prefs[Keys.PIN_HASH] = PinHasher.hash(pin)
             }
         }
     }
@@ -117,13 +177,6 @@ class SettingsDataStore @Inject constructor(
     }
 
     fun verifyPin(rawPin: String, storedHash: String?): Boolean {
-        if (storedHash == null) return false
-        return hashPin(rawPin) == storedHash
-    }
-
-    private fun hashPin(pin: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("doitsh_salt_$pin".toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return PinHasher.verify(rawPin, storedHash)
     }
 }

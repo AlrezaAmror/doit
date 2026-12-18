@@ -22,7 +22,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,6 +35,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.doitsh.app.core.database.entity.TransactionType
 import id.doitsh.app.core.designsystem.AsciiBox
 import id.doitsh.app.core.designsystem.JetBrainsMonoFamily
@@ -42,6 +49,7 @@ import id.doitsh.app.core.util.CurrencyFormatter
 import id.doitsh.app.core.util.DateTimeUtil
 import id.doitsh.app.feature.notification.DoitNotificationListenerService
 import id.doitsh.app.feature.notification.NotificationPermissionHelper
+import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
@@ -55,10 +63,41 @@ fun HomeScreen(
     onClearChat: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val hasAccess = NotificationPermissionHelper.isNotificationAccessGranted(context)
-    val listenerAlive = DoitNotificationListenerService.isServiceConnected
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val listenerAlive by DoitNotificationListenerService.isServiceConnectedFlow.collectAsStateWithLifecycle()
+    var hasAccess by remember { mutableStateOf(NotificationPermissionHelper.isNotificationAccessGranted(context)) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    var manualRebindTick by remember { mutableIntStateOf(0) }
+    var isRebinding by remember { mutableStateOf(hasAccess && !listenerAlive) }
     var showAddDialog by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasAccess = NotificationPermissionHelper.isNotificationAccessGranted(context)
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(hasAccess, listenerAlive, resumeTick, manualRebindTick) {
+        if (hasAccess && !listenerAlive) {
+            isRebinding = true
+            NotificationPermissionHelper.requestRebindIfPermitted(context)
+            delay(1_800L)
+            isRebinding = false
+        } else {
+            isRebinding = false
+            if (listenerAlive) {
+                manualRebindTick = 0
+            }
+        }
+    }
+
+    val showOfflineBanner = !hasAccess || (!listenerAlive && (!isRebinding || manualRebindTick > 0))
 
     LazyColumn(
         modifier = Modifier
@@ -71,7 +110,7 @@ fun HomeScreen(
         }
 
         // Peringatan otomatis jika NotificationListenerService mati / izin dicabut
-        if (!hasAccess || !listenerAlive) {
+        if (showOfflineBanner) {
             item {
                 AsciiBox(
                     title = "WARN: LISTENER OFFLINE",
@@ -79,10 +118,15 @@ fun HomeScreen(
                     titleColor = TerminalColors.Amber
                 ) {
                     Text(
-                        text = if (!hasAccess) {
-                            "Izin Notification Access belum aktif. Transaksi bank/e-wallet otomatis tidak dapat dibaca."
-                        } else {
-                            "NotificationListenerService dimatikan OS. Ketuk REBIND atau cek pengecualian baterai."
+                        text = when {
+                            !hasAccess ->
+                                "Izin Notification Access belum aktif. Transaksi bank/e-wallet otomatis tidak dapat dibaca."
+                            isRebinding ->
+                                "Menyambungkan ulang NotificationListenerService..."
+                            manualRebindTick > 0 ->
+                                "OS belum merespons rebind (sering terjadi setelah update APK/mode hemat daya). Coba matikan lalu nyalakan ulang izin di Settings."
+                            else ->
+                                "NotificationListenerService dimatikan OS. Ketuk REBIND atau cek pengecualian baterai."
                         },
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 11.sp,
@@ -90,17 +134,32 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TerminalButton(
-                            label = if (!hasAccess) "BUKA SETTINGS" else "REBIND SERVICE",
-                            accentColor = TerminalColors.Amber,
-                            onClick = {
-                                if (!hasAccess) {
+                        if (!hasAccess) {
+                            TerminalButton(
+                                label = "BUKA SETTINGS",
+                                accentColor = TerminalColors.Amber,
+                                onClick = {
                                     NotificationPermissionHelper.openNotificationAccessSettings(context)
-                                } else {
-                                    NotificationPermissionHelper.requestRebindIfPermitted(context)
                                 }
-                            }
-                        )
+                            )
+                        } else {
+                            TerminalButton(
+                                label = if (isRebinding) "REBINDING..." else "REBIND SERVICE",
+                                accentColor = TerminalColors.Amber,
+                                onClick = {
+                                    if (!isRebinding) {
+                                        manualRebindTick++
+                                    }
+                                }
+                            )
+                            TerminalButton(
+                                label = "BUKA SETTINGS",
+                                accentColor = TerminalColors.Cyan,
+                                onClick = {
+                                    NotificationPermissionHelper.openNotificationAccessSettings(context)
+                                }
+                            )
+                        }
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package id.doitsh.app.feature.notification
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -10,6 +11,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.AndroidEntryPoint
 import id.doitsh.app.core.database.dao.NotificationInboxDao
 import id.doitsh.app.core.database.dao.RulesDao
@@ -22,10 +24,14 @@ import id.doitsh.app.core.util.DeduplicationHasher
 import id.doitsh.app.data.repository.LedgerRepository
 import id.doitsh.app.domain.parser.ParseOutcome
 import id.doitsh.app.domain.parser.ParserEngine
+import id.doitsh.app.domain.parser.SensitiveNotificationFilter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -43,16 +49,17 @@ class DoitNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
-        isServiceConnected = true
+        _isServiceConnected.value = true
         serviceScope.launch { enforcePrivacyRetentionPolicy() }
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        isServiceConnected = false
+        _isServiceConnected.value = false
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        _isServiceConnected.value = true
         if (sbn == null) return
         val pkg = sbn.packageName ?: return
         if (pkg == packageName) return
@@ -61,7 +68,7 @@ class DoitNotificationListenerService : NotificationListenerService() {
         val flags = sbn.notification.flags
         if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
 
-        val extras = sbn.notification.extras
+        val extras = sbn.notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
         val shortText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
@@ -120,16 +127,18 @@ class DoitNotificationListenerService : NotificationListenerService() {
                 }
 
                 is ParseOutcome.Unmatched -> {
-                    // Simpan di log unparsed agar user dapat membuat aturan regex baru dari contoh ini
-                    inboxDao.insertUnparsedLog(
-                        UnparsedLogEntity(
-                            packageName = pkg,
-                            rawTitle = title,
-                            rawText = body,
-                            reason = outcome.reason,
-                            receivedAtEpochMs = postTime
+                    // Privasi & Keamanan: jangan pernah simpan notifikasi OTP / kode verifikasi ke DB
+                    if (!SensitiveNotificationFilter.isSensitiveOtpOrAuth(title, body)) {
+                        inboxDao.insertUnparsedLog(
+                            UnparsedLogEntity(
+                                packageName = pkg,
+                                rawTitle = title,
+                                rawText = body,
+                                reason = outcome.reason,
+                                receivedAtEpochMs = postTime
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -148,39 +157,42 @@ class DoitNotificationListenerService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        isServiceConnected = false
+        _isServiceConnected.value = false
         serviceScope.cancel()
     }
 
     companion object {
-        @Volatile
-        var isServiceConnected: Boolean = false
-            private set
+        private val _isServiceConnected = MutableStateFlow(false)
+        val isServiceConnectedFlow: StateFlow<Boolean> = _isServiceConnected.asStateFlow()
+
+        val isServiceConnected: Boolean
+            get() = _isServiceConnected.value
     }
 }
 
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED &&
-            NotificationPermissionHelper.isNotificationAccessGranted(context)
-        ) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                NotificationListenerService.requestRebind(
-                    ComponentName(context, DoitNotificationListenerService::class.java)
-                )
-            }
+        val action = intent.action
+        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            NotificationPermissionHelper.requestRebindIfPermitted(context)
         }
     }
 }
 
 object NotificationPermissionHelper {
+    private fun listenerComponent(context: Context): ComponentName =
+        ComponentName(context, DoitNotificationListenerService::class.java)
+
     fun isNotificationAccessGranted(context: Context): Boolean {
-        val enabledListeners = Settings.Secure.getString(
-            context.contentResolver,
-            "enabled_notification_listeners"
-        ) ?: return false
-        val flat = ComponentName(context, DoitNotificationListenerService::class.java).flattenToString()
-        return enabledListeners.split(":").any { it.equals(flat, ignoreCase = true) }
+        val component = listenerComponent(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (nm != null) {
+                return nm.isNotificationListenerAccessGranted(component)
+            }
+        }
+        return NotificationManagerCompat.getEnabledListenerPackages(context)
+            .contains(context.packageName)
     }
 
     fun isBatteryOptimizationIgnored(context: Context): Boolean {
@@ -205,11 +217,11 @@ object NotificationPermissionHelper {
         context.startActivity(intent)
     }
 
-    fun requestRebindIfPermitted(context: Context) {
-        if (isNotificationAccessGranted(context)) {
-            NotificationListenerService.requestRebind(
-                ComponentName(context, DoitNotificationListenerService::class.java)
-            )
-        }
+    fun requestRebindIfPermitted(context: Context): Boolean {
+        if (!isNotificationAccessGranted(context)) return false
+        return runCatching {
+            NotificationListenerService.requestRebind(listenerComponent(context))
+            true
+        }.getOrDefault(false)
     }
 }

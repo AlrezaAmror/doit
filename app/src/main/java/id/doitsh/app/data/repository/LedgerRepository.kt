@@ -8,6 +8,7 @@ import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import id.doitsh.app.core.database.DoitDatabase
 import id.doitsh.app.core.database.entity.AccountEntity
+import id.doitsh.app.core.database.entity.AccountType
 import id.doitsh.app.core.database.entity.BudgetEntity
 import id.doitsh.app.core.database.entity.PendingNotificationEntity
 import id.doitsh.app.core.database.entity.PendingStatus
@@ -55,34 +56,71 @@ class LedgerRepository @Inject constructor(
     ): Long {
         var insertedId = 0L
         db.withTransaction {
-            val account = accountDao.findBySlug(accountSlug)
-                ?: accountDao.findBySlug("cash")
-                ?: accountDao.getAllOnce().first()
-
-            insertedId = transactionDao.insert(
-                TransactionEntity(
-                    accountId = account.id,
-                    type = type,
-                    amountIdr = amountIdr,
-                    merchantOrNote = merchantOrNote,
-                    categorySlug = categorySlug,
-                    tagsCsv = tagsCsv,
-                    source = source,
-                    sourcePackage = sourcePackage,
-                    timestampEpochMs = timestampEpochMs
-                )
+            insertedId = insertTransactionAndUpdateBalance(
+                accountSlug = accountSlug,
+                type = type,
+                amountIdr = amountIdr,
+                merchantOrNote = merchantOrNote,
+                categorySlug = categorySlug,
+                tagsCsv = tagsCsv,
+                source = source,
+                sourcePackage = sourcePackage,
+                exactBalanceOverrideIdr = exactBalanceOverrideIdr,
+                timestampEpochMs = timestampEpochMs
             )
-
-            if (exactBalanceOverrideIdr != null) {
-                accountDao.setExactBalance(account.id, exactBalanceOverrideIdr, timestampEpochMs)
-            } else {
-                val delta = if (type == TransactionType.INCOME) amountIdr else -amountIdr
-                accountDao.adjustBalance(account.id, delta, timestampEpochMs)
-            }
         }
 
         if (type == TransactionType.EXPENSE) {
             checkBudgetThreshold(categorySlug)
+        }
+        return insertedId
+    }
+
+    private suspend fun insertTransactionAndUpdateBalance(
+        accountSlug: String,
+        type: TransactionType,
+        amountIdr: Long,
+        merchantOrNote: String,
+        categorySlug: String,
+        tagsCsv: String,
+        source: TransactionSource,
+        sourcePackage: String?,
+        exactBalanceOverrideIdr: Long?,
+        timestampEpochMs: Long
+    ): Long {
+        val account = accountDao.findBySlug(accountSlug)
+            ?: accountDao.findBySlug("cash")
+            ?: accountDao.getAllOnce().firstOrNull()
+            ?: run {
+                val fallback = AccountEntity(
+                    slug = "cash",
+                    name = "Dompet Tunai",
+                    type = AccountType.CASH,
+                    balanceIdr = 0L
+                )
+                val newId = accountDao.insert(fallback)
+                fallback.copy(id = newId)
+            }
+
+        val insertedId = transactionDao.insert(
+            TransactionEntity(
+                accountId = account.id,
+                type = type,
+                amountIdr = amountIdr,
+                merchantOrNote = merchantOrNote,
+                categorySlug = categorySlug,
+                tagsCsv = tagsCsv,
+                source = source,
+                sourcePackage = sourcePackage,
+                timestampEpochMs = timestampEpochMs
+            )
+        )
+
+        if (exactBalanceOverrideIdr != null) {
+            accountDao.setExactBalance(account.id, exactBalanceOverrideIdr, timestampEpochMs)
+        } else {
+            val delta = if (type == TransactionType.INCOME) amountIdr else -amountIdr
+            accountDao.adjustBalance(account.id, delta, timestampEpochMs)
         }
         return insertedId
     }
@@ -108,20 +146,32 @@ class LedgerRepository @Inject constructor(
         editedAccountSlug: String = pending.suggestedAccountSlug,
         editedMerchant: String = pending.parsedMerchant
     ) {
+        var approved = false
         db.withTransaction {
-            inboxDao.updateStatus(pending.id, PendingStatus.APPROVED)
+            val updatedRows = inboxDao.updateStatusIfMatch(
+                id = pending.id,
+                expectedStatus = PendingStatus.PENDING,
+                newStatus = PendingStatus.APPROVED
+            )
+            if (updatedRows == 0) return@withTransaction
+
+            insertTransactionAndUpdateBalance(
+                accountSlug = editedAccountSlug,
+                type = pending.parsedType,
+                amountIdr = editedAmountIdr,
+                merchantOrNote = editedMerchant,
+                categorySlug = editedCategorySlug,
+                tagsCsv = "",
+                source = TransactionSource.NOTIFICATION,
+                sourcePackage = pending.packageName,
+                exactBalanceOverrideIdr = pending.parsedBalanceIdr,
+                timestampEpochMs = pending.receivedAtEpochMs
+            )
+            approved = true
         }
-        recordTransaction(
-            accountSlug = editedAccountSlug,
-            type = pending.parsedType,
-            amountIdr = editedAmountIdr,
-            merchantOrNote = editedMerchant,
-            categorySlug = editedCategorySlug,
-            source = TransactionSource.NOTIFICATION,
-            sourcePackage = pending.packageName,
-            exactBalanceOverrideIdr = pending.parsedBalanceIdr,
-            timestampEpochMs = pending.receivedAtEpochMs
-        )
+        if (approved && pending.parsedType == TransactionType.EXPENSE) {
+            checkBudgetThreshold(editedCategorySlug)
+        }
     }
 
     suspend fun rejectPendingNotification(pendingId: Long) {

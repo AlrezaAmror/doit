@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -21,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.doitsh.app.core.datastore.AppSettings
@@ -104,7 +107,7 @@ fun SettingsScreen(
 
         AsciiBox(title = "PRIVASI & SERVICE IZIN") {
             Text(
-                text = "Retensi teks notifikasi mentah: ${settings.rawRetentionDays} hari (maks 7 hari). Nol akses jaringan.",
+                text = "Retensi teks notifikasi mentah: ${settings.rawRetentionDays} hari (maks 7 hari). Ledger tersimpan lokal; INTERNET hanya digunakan jika fitur opsional AI DeepSeek dipakai.",
                 fontFamily = JetBrainsMonoFamily,
                 fontSize = 11.sp,
                 color = TerminalColors.PhosphorDim
@@ -152,6 +155,8 @@ fun SettingsScreen(
                     value = pinInput,
                     onValueChange = { pinInput = it.filter(Char::isDigit).take(6) },
                     label = { Text("PIN 4-6 digit") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )
@@ -163,6 +168,14 @@ fun SettingsScreen(
                             pinInput = ""
                         }
                     }
+                )
+            }
+            if (settings.pinHash != null) {
+                Spacer(Modifier.height(6.dp))
+                TerminalButton(
+                    label = "HAPUS PIN",
+                    accentColor = TerminalColors.Red,
+                    onClick = { onSetPin(null) }
                 )
             }
         }
@@ -178,6 +191,8 @@ fun SettingsScreen(
                 value = passphrase,
                 onValueChange = { passphrase = it },
                 label = { Text("Passphrase Backup AES-256") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )

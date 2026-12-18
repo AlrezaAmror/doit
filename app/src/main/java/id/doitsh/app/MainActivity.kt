@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -26,10 +27,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -82,16 +86,25 @@ class MainActivity : FragmentActivity() {
         setContent {
             DoitTerminalTheme {
                 val shellViewModel: ShellViewModel = hiltViewModel()
-                val settings by shellViewModel.settings.collectAsStateWithLifecycle()
-                var unlocked by remember { mutableStateOf(false) }
+                val loadedSettings by shellViewModel.settingsOrNull.collectAsStateWithLifecycle()
+                var unlocked by rememberSaveable { mutableStateOf(false) }
+                var hasEvaluatedInitialLock by rememberSaveable { mutableStateOf(false) }
+                var biometricError by remember { mutableStateOf<String?>(null) }
 
-                val requiresLock = settings.biometricLockEnabled || settings.pinHash != null
-
-                LaunchedEffect(requiresLock) {
-                    if (!requiresLock) {
-                        unlocked = true
-                    } else if (settings.biometricLockEnabled && !unlocked) {
-                        promptBiometric(onSuccess = { unlocked = true })
+                LaunchedEffect(loadedSettings) {
+                    val current = loadedSettings ?: return@LaunchedEffect
+                    if (!hasEvaluatedInitialLock) {
+                        hasEvaluatedInitialLock = true
+                        val needsLock = current.biometricLockEnabled || current.pinHash != null
+                        if (!needsLock) {
+                            unlocked = true
+                        } else if (current.biometricLockEnabled) {
+                            promptBiometric(
+                                hasPinFallback = current.pinHash != null,
+                                onSuccess = { unlocked = true },
+                                onUnavailable = { msg -> biometricError = msg }
+                            )
+                        }
                     }
                 }
 
@@ -101,30 +114,74 @@ class MainActivity : FragmentActivity() {
                         .background(TerminalColors.Background)
                         .safeDrawingPadding()
                 ) {
-                    if (requiresLock && !unlocked) {
-                        LockScreen(
-                            hasBiometric = settings.biometricLockEnabled,
-                            hasPin = settings.pinHash != null,
-                            onBiometricClick = { promptBiometric(onSuccess = { unlocked = true }) },
-                            onVerifyPin = { pin ->
-                                val ok = settingsDataStore.verifyPin(pin, settings.pinHash)
-                                if (ok) unlocked = true
-                                ok
-                            }
+                    val currentSettings = loadedSettings
+                    if (currentSettings == null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(TerminalColors.Background)
                         )
                     } else {
-                        DoitShRootShell(shellViewModel = shellViewModel)
-                    }
+                        val requiresLock = currentSettings.biometricLockEnabled || currentSettings.pinHash != null
+                        if (requiresLock && !unlocked) {
+                            val canAuthBiometric = canAuthenticateBiometric(hasPinFallback = currentSettings.pinHash != null)
+                            LockScreen(
+                                hasBiometric = currentSettings.biometricLockEnabled,
+                                hasPin = currentSettings.pinHash != null,
+                                biometricAvailable = canAuthBiometric,
+                                biometricError = biometricError,
+                                onBiometricClick = {
+                                    biometricError = null
+                                    promptBiometric(
+                                        hasPinFallback = currentSettings.pinHash != null,
+                                        onSuccess = { unlocked = true },
+                                        onUnavailable = { msg -> biometricError = msg }
+                                    )
+                                },
+                                onVerifyPin = { pin ->
+                                    val ok = settingsDataStore.verifyPin(pin, currentSettings.pinHash)
+                                    if (ok) unlocked = true
+                                    ok
+                                },
+                                onEmergencyUnlockWhenNoAuthAvailable = {
+                                    if (currentSettings.pinHash == null && !canAuthBiometric) {
+                                        unlocked = true
+                                    }
+                                }
+                            )
+                        } else {
+                            DoitShRootShell(shellViewModel = shellViewModel)
+                        }
 
-                    ScanlineOverlay(enabled = settings.scanlineEnabled)
+                        ScanlineOverlay(enabled = currentSettings.scanlineEnabled)
+                    }
                 }
             }
         }
     }
 
-    private fun promptBiometric(onSuccess: () -> Unit) {
+    private fun authenticatorsFor(hasPinFallback: Boolean): Int {
+        return if (hasPinFallback) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
+    }
+
+    private fun canAuthenticateBiometric(hasPinFallback: Boolean): Boolean {
         val manager = BiometricManager.from(this)
-        if (manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) != BiometricManager.BIOMETRIC_SUCCESS) {
+        return manager.canAuthenticate(authenticatorsFor(hasPinFallback)) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun promptBiometric(
+        hasPinFallback: Boolean,
+        onSuccess: () -> Unit,
+        onUnavailable: (String) -> Unit
+    ) {
+        val authenticators = authenticatorsFor(hasPinFallback)
+        val manager = BiometricManager.from(this)
+        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            onUnavailable("[WARN] Sensor biometric/kunci perangkat tidak tersedia di OS.")
             return
         }
         val executor = ContextCompat.getMainExecutor(this)
@@ -137,12 +194,14 @@ class MainActivity : FragmentActivity() {
                 }
             }
         )
-        val info = BiometricPrompt.PromptInfo.Builder()
+        val infoBuilder = BiometricPrompt.PromptInfo.Builder()
             .setTitle("doit.sh // Autentikasi Biometric")
             .setSubtitle("Buka kunci ledger keuangan lokal")
-            .setNegativeButtonText("Gunakan PIN")
-            .build()
-        prompt.authenticate(info)
+            .setAllowedAuthenticators(authenticators)
+        if (hasPinFallback) {
+            infoBuilder.setNegativeButtonText("Gunakan PIN")
+        }
+        prompt.authenticate(infoBuilder.build())
     }
 }
 
@@ -150,8 +209,11 @@ class MainActivity : FragmentActivity() {
 private fun LockScreen(
     hasBiometric: Boolean,
     hasPin: Boolean,
+    biometricAvailable: Boolean,
+    biometricError: String?,
     onBiometricClick: () -> Unit,
-    onVerifyPin: (String) -> Boolean
+    onVerifyPin: (String) -> Boolean,
+    onEmergencyUnlockWhenNoAuthAvailable: () -> Unit
 ) {
     var pin by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -171,6 +233,8 @@ private fun LockScreen(
                     onValueChange = { pin = it.filter(Char::isDigit).take(6); errorMsg = null },
                     label = { Text("PIN") },
                     singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth()
                 )
                 errorMsg?.let { Text(it, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = TerminalColors.Red) }
@@ -192,6 +256,26 @@ private fun LockScreen(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onBiometricClick
                 )
+                biometricError?.let { msg ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(msg, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, color = TerminalColors.Amber)
+                }
+                if (!hasPin && !biometricAvailable) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Biometric & kunci layar OS nonaktif serta PIN aplikasi belum diset.",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 11.sp,
+                        color = TerminalColors.Amber
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    TerminalButton(
+                        label = "LANJUTKAN (ATUR PIN DI SETTINGS)",
+                        accentColor = TerminalColors.Amber,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onEmergencyUnlockWhenNoAuthAvailable
+                    )
+                }
             }
         }
     }

@@ -59,11 +59,11 @@ fun BootScreen(
     }
 
     val bootSequence = """
-        [BOOT] doit.sh kernel v1.0.0 (offline-only / zero-network)
+        [BOOT] doit.sh kernel v1.0.0 (local-first ledger)
         [OK]   SQLite Room ledger mounted
         [OK]   Regex parser engine (15+ ID banks & e-wallets) loaded
         [OK]   2-min SHA-256 deduplication guard active
-        [INFO] Privacy policy: raw notification redacted <= 7 days
+        [INFO] Privacy policy: raw notification redacted <= 7 days, OTP filtered
     """.trimIndent()
 
     Column(
@@ -104,7 +104,7 @@ fun BootScreen(
                 titleColor = if (hasNotifAccess) TerminalColors.PhosphorGreen else TerminalColors.Amber
             ) {
                 Text(
-                    text = "doit.sh membaca notifikasi transaksi secara lokal (tanpa izin INTERNET). Hanya package whitelist (BCA, Mandiri, GoPay, OVO, DANA, dll) yang diproses.",
+                    text = "doit.sh menyimpan ledger 100% lokal di perangkat & hanya memproses notifikasi dari package whitelist (BCA, Mandiri, GoPay, OVO, DANA, dll). Akses INTERNET hanya dipakai bila Anda mengaktifkan fitur opsional Scan Struk / doit.ai (DeepSeek).",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 12.sp,
                     color = TerminalColors.PhosphorDim

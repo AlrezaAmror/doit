@@ -167,3 +167,20 @@ class ParserEngine @Inject constructor() {
         }
     }
 }
+
+object SensitiveNotificationFilter {
+    private val sensitivePattern = Regex(
+        pattern = """\b(otp|one[\s-]?time\s+password|kode\s+verifikasi|verification\s+code|kode\s+rahasia|kode\s+akses|kode\s+keamanan|kode\s+autentikasi|login\s+code|security\s+code|m[\s-]?pin|passcode|password|cvv|cvc)\b|jangan\s+(?:pernah\s+)?(?:berikan|bagikan|sebarkan)\s+(?:kode|otp|pin)""",
+        option = RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Mengembalikan true bila notifikasi berisi OTP, kode verifikasi, atau kredensial sensitif
+     * sehingga tidak boleh disimpan ke log unparsed.
+     */
+    fun isSensitiveOtpOrAuth(title: String, body: String): Boolean {
+        val combined = "$title $body".replace("\n", " ").trim()
+        if (combined.isEmpty()) return false
+        return sensitivePattern.containsMatchIn(combined)
+    }
+}

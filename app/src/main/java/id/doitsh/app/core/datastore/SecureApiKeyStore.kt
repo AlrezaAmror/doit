@@ -20,7 +20,7 @@ import javax.inject.Singleton
 class SecureApiKeyStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val prefs: SharedPreferences by lazy {
+    private val encryptedPrefs: SharedPreferences? by lazy {
         runCatching {
             val masterKey = MasterKey.Builder(context)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -32,16 +32,14 @@ class SecureApiKeyStore @Inject constructor(
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        }.getOrElse {
-            context.getSharedPreferences(FALLBACK_PREFS_NAME, Context.MODE_PRIVATE)
-        }
+        }.getOrNull()
     }
 
     private val _customApiKey = MutableStateFlow(loadStoredKey())
     val customApiKey: StateFlow<String> = _customApiKey.asStateFlow()
 
     private fun loadStoredKey(): String {
-        return prefs.getString(KEY_DEEPSEEK_API, "").orEmpty().trim()
+        return encryptedPrefs?.getString(KEY_DEEPSEEK_API, "").orEmpty().trim()
     }
 
     fun getEffectiveApiKey(): String {
@@ -53,18 +51,17 @@ class SecureApiKeyStore @Inject constructor(
 
     fun saveDeepSeekApiKey(rawKey: String) {
         val cleaned = rawKey.trim()
-        prefs.edit().putString(KEY_DEEPSEEK_API, cleaned).apply()
+        encryptedPrefs?.edit()?.putString(KEY_DEEPSEEK_API, cleaned)?.apply()
         _customApiKey.value = cleaned
     }
 
     fun clearDeepSeekApiKey() {
-        prefs.edit().remove(KEY_DEEPSEEK_API).apply()
+        encryptedPrefs?.edit()?.remove(KEY_DEEPSEEK_API)?.apply()
         _customApiKey.value = ""
     }
 
     companion object {
         private const val PREFS_NAME = "doitsh_secure_keys"
-        private const val FALLBACK_PREFS_NAME = "doitsh_secure_keys_fallback"
         private const val KEY_DEEPSEEK_API = "deepseek_api_key"
     }
 }

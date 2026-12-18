@@ -33,6 +33,13 @@ interface NotificationInboxDao {
     @Query("UPDATE pending_notifications SET status = :status WHERE id = :id")
     suspend fun updateStatus(id: Long, status: PendingStatus)
 
+    @Query("UPDATE pending_notifications SET status = :newStatus WHERE id = :id AND status = :expectedStatus")
+    suspend fun updateStatusIfMatch(
+        id: Long,
+        expectedStatus: PendingStatus,
+        newStatus: PendingStatus
+    ): Int
+
     // Privasi: hapus teks mentah notifikasi yang lebih tua dari batas retensi (maks 7 hari)
     @Query(
         """

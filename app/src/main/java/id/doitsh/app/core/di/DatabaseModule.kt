@@ -43,11 +43,17 @@ object DatabaseModule {
                     super.onCreate(db)
                     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                         val database = dbProvider.get()
-                        database.accountDao().insertAll(DefaultSeedData.defaultAccounts())
+                        val existingSlugs = database.accountDao().getAllOnce().map { it.slug }.toSet()
+                        val missingAccounts = DefaultSeedData.defaultAccounts().filter { it.slug !in existingSlugs }
+                        if (missingAccounts.isNotEmpty()) {
+                            database.accountDao().insertAll(missingAccounts)
+                        }
                         database.budgetAndCategoryDao().insertCategories(DefaultSeedData.defaultCategories())
                         database.rulesDao().insertWhitelistedPackages(DefaultSeedData.defaultWhitelistedPackages())
                         database.rulesDao().insertMerchantRules(DefaultSeedData.defaultMerchantRules())
-                        database.rulesDao().insertParserRules(DefaultSeedData.defaultParserRules())
+                        if (database.rulesDao().countParserRules() == 0) {
+                            database.rulesDao().insertParserRules(DefaultSeedData.defaultParserRules())
+                        }
                     }
                 }
             })

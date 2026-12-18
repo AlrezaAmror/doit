@@ -11,21 +11,21 @@ import id.doitsh.app.core.database.entity.WhitelistedPackageEntity
 object DefaultSeedData {
 
     fun defaultAccounts(): List<AccountEntity> = listOf(
-        AccountEntity(slug = "cash", name = "Dompet Tunai", type = AccountType.CASH, balanceIdr = 500_000L),
-        AccountEntity(slug = "bca", name = "BCA Tahapan", type = AccountType.BANK, balanceIdr = 8_500_000L, linkedPackageName = "com.bca"),
-        AccountEntity(slug = "mandiri", name = "Livin' Mandiri", type = AccountType.BANK, balanceIdr = 4_200_000L, linkedPackageName = "id.bmri.livin"),
-        AccountEntity(slug = "bri", name = "BRImo", type = AccountType.BANK, balanceIdr = 2_100_000L, linkedPackageName = "id.co.bri.brimo"),
-        AccountEntity(slug = "bni", name = "BNI Mobile", type = AccountType.BANK, balanceIdr = 1_800_000L, linkedPackageName = "src.com.bni"),
-        AccountEntity(slug = "bsi", name = "BSI / BYOND", type = AccountType.BANK, balanceIdr = 1_250_000L, linkedPackageName = "com.bsm.activity2"),
-        AccountEntity(slug = "seabank", name = "SeaBank", type = AccountType.BANK, balanceIdr = 950_000L, linkedPackageName = "id.co.bankbkemobile.digitalbank"),
-        AccountEntity(slug = "jago", name = "Bank Jago", type = AccountType.BANK, balanceIdr = 1_400_000L, linkedPackageName = "com.jago.digitalBanking"),
-        AccountEntity(slug = "blu", name = "blu by BCA Digital", type = AccountType.BANK, balanceIdr = 750_000L, linkedPackageName = "com.bcadigital.blu"),
-        AccountEntity(slug = "cimb", name = "CIMB OCTO", type = AccountType.BANK, balanceIdr = 1_100_000L, linkedPackageName = "id.co.cimbniaga.mobile.android"),
-        AccountEntity(slug = "gopay", name = "GoPay", type = AccountType.EWALLET, balanceIdr = 420_000L, linkedPackageName = "com.gojek.app"),
-        AccountEntity(slug = "ovo", name = "OVO", type = AccountType.EWALLET, balanceIdr = 250_000L, linkedPackageName = "ovo.id"),
-        AccountEntity(slug = "dana", name = "DANA", type = AccountType.EWALLET, balanceIdr = 310_000L, linkedPackageName = "id.dana"),
-        AccountEntity(slug = "shopeepay", name = "ShopeePay", type = AccountType.EWALLET, balanceIdr = 185_000L, linkedPackageName = "com.shopee.id"),
-        AccountEntity(slug = "linkaja", name = "LinkAja", type = AccountType.EWALLET, balanceIdr = 95_000L, linkedPackageName = "com.telkom.mwallet")
+        AccountEntity(slug = "cash", name = "Dompet Tunai", type = AccountType.CASH, balanceIdr = 0L),
+        AccountEntity(slug = "bca", name = "BCA Tahapan", type = AccountType.BANK, balanceIdr = 0L, linkedPackageName = "com.bca"),
+        AccountEntity(slug = "mandiri", name = "Livin' Mandiri", type = AccountType.BANK, balanceIdr = 0L, linkedPackageName = "id.bmri.livin"),
+        AccountEntity(slug = "bri", name = "BRImo", type = AccountType.BANK, balanceIdr = 0L, linkedPackageName = "id.co.bri.brimo"),
+        AccountEntity(slug = "bni", name = "BNI Mobile", type = AccountType.BANK, balanceIdr = 0L, linkedPackageName = "src.com.bni"),
+        AccountEntity(slug = "bsi", name = "BSI / BYOND", type = AccountType.BANK, balanceIdr = 0L, linkedPackageName = "com.bsm.activity2"),
+        AccountEntity(slug = "seabank", name = "SeaBank", type = AccountType.BANK, balanceIdr = 0L, linkedPackageName = "id.co.bankbkemobile.digitalbank"),
+        AccountEntity(slug = "jago", name = "Bank Jago", type = AccountType.BANK, balanceIdr = 0L, linkedPackageName = "com.jago.digitalBanking"),
+        AccountEntity(slug = "blu", name = "blu by BCA Digital", type = AccountType.BANK, balanceIdr = 0L, linkedPackageName = "com.bcadigital.blu"),
+        AccountEntity(slug = "cimb", name = "CIMB OCTO", type = AccountType.BANK, balanceIdr = 0L, linkedPackageName = "id.co.cimbniaga.mobile.android"),
+        AccountEntity(slug = "gopay", name = "GoPay", type = AccountType.EWALLET, balanceIdr = 0L, linkedPackageName = "com.gojek.app"),
+        AccountEntity(slug = "ovo", name = "OVO", type = AccountType.EWALLET, balanceIdr = 0L, linkedPackageName = "ovo.id"),
+        AccountEntity(slug = "dana", name = "DANA", type = AccountType.EWALLET, balanceIdr = 0L, linkedPackageName = "id.dana"),
+        AccountEntity(slug = "shopeepay", name = "ShopeePay", type = AccountType.EWALLET, balanceIdr = 0L, linkedPackageName = "com.shopee.id"),
+        AccountEntity(slug = "linkaja", name = "LinkAja", type = AccountType.EWALLET, balanceIdr = 0L, linkedPackageName = "com.telkom.mwallet")
     )
 
     fun defaultCategories(): List<CategoryEntity> = listOf(
