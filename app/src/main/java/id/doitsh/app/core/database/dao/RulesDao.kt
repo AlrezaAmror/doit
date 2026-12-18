@@ -24,6 +24,9 @@ interface RulesDao {
     @Query("SELECT COUNT(*) FROM parser_rules")
     suspend fun countParserRules(): Int
 
+    @Query("SELECT * FROM parser_rules WHERE isBuiltIn = 1")
+    suspend fun getBuiltInParserRulesOnce(): List<ParserRuleEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertParserRule(rule: ParserRuleEntity): Long
 

@@ -321,6 +321,60 @@ class ParserEngineTest {
     )
 
     @Test
+    fun `26 GoPay kirim uang ke rekening bank`() = assertMatched(
+        pkg = "com.gojek.app",
+        title = "GoPay",
+        body = "Rp50.000 udah dikirim ke BCA ALREZA MARIFATUL AMROR.",
+        expectedType = TransactionType.EXPENSE,
+        expectedAmount = 50_000L,
+        expectedMerchantContains = "BCA ALREZA MARIFATUL AMROR",
+        expectedCategory = "transfer"
+    )
+
+    @Test
+    fun `27 BCA Financial Diary pengeluaran`() = assertMatched(
+        pkg = "com.bca",
+        title = "BCA mobile",
+        body = "BCA mobile: Financial Diary: Pengeluaran sebesar IDR 100,000.00 di kategori Transfer Rekening.",
+        expectedType = TransactionType.EXPENSE,
+        expectedAmount = 100_000L,
+        expectedMerchantContains = "Transfer Rekening",
+        expectedCategory = "transfer"
+    )
+
+    @Test
+    fun `28 Bank Jago membayar merchant`() {
+        assertMatched(
+            pkg = "com.jago.digitalBanking",
+            title = "Jago",
+            body = "Jago: Kamu telah membayar Rp 30.000 ke Mie ayam pakde. Butuh bantuan? Silakan Tanya Jago di 1500 746.",
+            expectedType = TransactionType.EXPENSE,
+            expectedAmount = 30_000L,
+            expectedMerchantContains = "Mie ayam pakde",
+            expectedCategory = "other"
+        )
+        val matched = engine.parse(
+            "com.jago.digitalBanking",
+            "Jago",
+            "Jago: Kamu telah membayar Rp 30.000 ke Mie ayam pakde. Butuh bantuan? Silakan Tanya Jago di 1500 746.",
+            rules,
+            merchantRules
+        ) as ParseOutcome.Matched
+        assertThat(matched.merchant).isEqualTo("Mie ayam pakde")
+    }
+
+    @Test
+    fun `29 SeaBank pembayaran QRIS tanpa prefix Rp`() = assertMatched(
+        pkg = "id.co.bankbkemobile.digitalbank",
+        title = "SeaBank",
+        body = "Pembayaran QRIS untuk CEMILLY sebesar 15.000 telah berhasil.",
+        expectedType = TransactionType.EXPENSE,
+        expectedAmount = 15_000L,
+        expectedMerchantContains = "CEMILLY",
+        expectedCategory = "other"
+    )
+
+    @Test
     fun `promo notification without amount is marked unmatched`() {
         val outcome = engine.parse(
             packageName = "com.gojek.app",

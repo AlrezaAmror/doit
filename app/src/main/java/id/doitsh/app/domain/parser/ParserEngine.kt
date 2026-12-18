@@ -132,7 +132,7 @@ class ParserEngine @Inject constructor() {
                 return rule.categorySlug
             }
         }
-        if (Regex("""\b(transfer|bi-fast|kirim\s+uang|uang\s+keluar|kamu\s+kirim|mengirim)\b""").containsMatchIn(haystack)) {
+        if (Regex("""\b(transfer|bi-fast|kirim\s+uang|uang\s+keluar|kamu\s+kirim|mengirim|dikirim)\b""").containsMatchIn(haystack)) {
             return "transfer"
         }
         return "other"

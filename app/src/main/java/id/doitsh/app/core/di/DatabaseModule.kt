@@ -3,6 +3,7 @@ package id.doitsh.app.core.di
 import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.Module
 import dagger.Provides
@@ -51,13 +52,43 @@ object DatabaseModule {
                         database.budgetAndCategoryDao().insertCategories(DefaultSeedData.defaultCategories())
                         database.rulesDao().insertWhitelistedPackages(DefaultSeedData.defaultWhitelistedPackages())
                         database.rulesDao().insertMerchantRules(DefaultSeedData.defaultMerchantRules())
-                        if (database.rulesDao().countParserRules() == 0) {
-                            database.rulesDao().insertParserRules(DefaultSeedData.defaultParserRules())
-                        }
+                    }
+                }
+
+                // Dipanggil juga setelah onCreate, jadi parser rule bawaan di-seed/diperbarui di sini saja.
+                override fun onOpen(db: SupportSQLiteDatabase) {
+                    super.onOpen(db)
+                    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                        syncBuiltInParserRules(dbProvider.get())
                     }
                 }
             })
             .build()
+    }
+
+    /**
+     * Menyamakan parser rule bawaan dengan [DefaultSeedData] (dicocokkan via packageName + name)
+     * agar perbaikan regex ikut terpasang di instalasi lama. Status isEnabled/autoApprove milik user dipertahankan.
+     */
+    private suspend fun syncBuiltInParserRules(database: DoitDatabase) {
+        database.withTransaction {
+            val rulesDao = database.rulesDao()
+            val existing = rulesDao.getBuiltInParserRulesOnce()
+                .associateBy { it.packageName to it.name }
+            val merged = DefaultSeedData.defaultParserRules().map { def ->
+                val current = existing[def.packageName to def.name]
+                if (current == null) {
+                    def
+                } else {
+                    def.copy(
+                        id = current.id,
+                        isEnabled = current.isEnabled,
+                        autoApprove = current.autoApprove
+                    )
+                }
+            }
+            rulesDao.insertParserRules(merged)
+        }
     }
 
     @Provides fun provideAccountDao(db: DoitDatabase): AccountDao = db.accountDao()

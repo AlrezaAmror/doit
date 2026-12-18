@@ -129,6 +129,30 @@ object DefaultSeedData {
             priority = 3,
             isBuiltIn = true
         ),
+        // 3b. BCA Mobile - Financial Diary (Pengeluaran / Pemasukan per kategori)
+        // Contoh: "Financial Diary: Pengeluaran sebesar IDR 100,000.00 di kategori Transfer Rekening."
+        ParserRuleEntity(
+            name = "BCA Financial Diary Pengeluaran",
+            packageName = "com.bca",
+            defaultAccountSlug = "bca",
+            transactionType = TransactionType.EXPENSE,
+            bodyRegex = """Pengeluaran\s+sebesar\s+(?:Rp|IDR)\s*([0-9.,]+)\s+di\s+kategori\s+([A-Za-z0-9 .,'&/-]+?)\.?\s*$""",
+            amountGroupIndex = 1,
+            merchantGroupIndex = 2,
+            priority = 4,
+            isBuiltIn = true
+        ),
+        ParserRuleEntity(
+            name = "BCA Financial Diary Pemasukan",
+            packageName = "com.bca",
+            defaultAccountSlug = "bca",
+            transactionType = TransactionType.INCOME,
+            bodyRegex = """Pemasukan\s+sebesar\s+(?:Rp|IDR)\s*([0-9.,]+)\s+di\s+kategori\s+([A-Za-z0-9 .,'&/-]+?)\.?\s*$""",
+            amountGroupIndex = 1,
+            merchantGroupIndex = 2,
+            priority = 5,
+            isBuiltIn = true
+        ),
         // 4. Livin' Mandiri - Debit / QRIS / Uang Keluar / BI-FAST
         ParserRuleEntity(
             name = "Livin' Mandiri Pembayaran / Uang Keluar",
@@ -210,6 +234,18 @@ object DefaultSeedData {
             defaultAccountSlug = "gopay",
             transactionType = TransactionType.EXPENSE,
             bodyRegex = """(?:Kamu\s+bayar|Pembayaran\s+GoPay)\s+(?:Rp|IDR)\s*([0-9.,]+)\s+(?:di|untuk|ke)\s+([A-Za-z0-9 .,'&/-]+?)(?:\s+berhasil|!|\.\s*|$)""",
+            amountGroupIndex = 1,
+            merchantGroupIndex = 2,
+            priority = 1,
+            isBuiltIn = true
+        ),
+        // Contoh: "Rp50.000 udah dikirim ke BCA ALREZA MARIFATUL AMROR."
+        ParserRuleEntity(
+            name = "GoPay Kirim Uang / Transfer Keluar",
+            packageName = "com.gojek.app",
+            defaultAccountSlug = "gopay",
+            transactionType = TransactionType.EXPENSE,
+            bodyRegex = """(?:Rp|IDR)\s*([0-9.,]+)\s+(?:udah|sudah|telah|berhasil)\s+(?:di)?kirim\s+ke\s+([A-Za-z0-9 .,'&/-]+?)(?=\.\s+(?-i:[A-Z][a-z])|\.?\s*$)""",
             amountGroupIndex = 1,
             merchantGroupIndex = 2,
             priority = 1,
@@ -345,6 +381,18 @@ object DefaultSeedData {
             priority = 1,
             isBuiltIn = true
         ),
+        // Contoh: "Pembayaran QRIS untuk CEMILLY sebesar 15.000 telah berhasil." (nominal tanpa Rp, merchant sebelum nominal)
+        ParserRuleEntity(
+            name = "SeaBank Pembayaran QRIS",
+            packageName = "id.co.bankbkemobile.digitalbank",
+            defaultAccountSlug = "seabank",
+            transactionType = TransactionType.EXPENSE,
+            bodyRegex = """Pembayaran(?:\s+QRIS)?\s+(?:untuk|ke|di)\s+([A-Za-z0-9 .,'&/-]+?)\s+sebesar\s+(?:(?:Rp|IDR)\s*)?([0-9.,]+)\s+(?:telah\s+)?berhasil""",
+            amountGroupIndex = 2,
+            merchantGroupIndex = 1,
+            priority = 2,
+            isBuiltIn = true
+        ),
         // 18. Bank Jago
         ParserRuleEntity(
             name = "Bank Jago Kirim Uang / Uang Keluar",
@@ -355,6 +403,19 @@ object DefaultSeedData {
             amountGroupIndex = 1,
             merchantGroupIndex = 2,
             priority = 1,
+            isBuiltIn = true
+        ),
+        // Contoh: "Kamu telah membayar Rp 30.000 ke Mie ayam pakde. Butuh bantuan? ..."
+        // Merchant berhenti di titik yang diikuti kalimat baru (huruf kapital + huruf kecil), jadi "a.n. BUDI" tetap utuh.
+        ParserRuleEntity(
+            name = "Bank Jago Pembayaran",
+            packageName = "com.jago.digitalBanking",
+            defaultAccountSlug = "jago",
+            transactionType = TransactionType.EXPENSE,
+            bodyRegex = """Kamu\s+(?:telah\s+)?(?:membayar|bayar)\s+(?:sebesar\s+)?(?:Rp|IDR)\s*([0-9.,]+)\s+(?:ke|di|untuk)\s+([A-Za-z0-9 .,'&/-]+?)(?=\.\s+(?-i:[A-Z][a-z])|\s+berhasil|\.?\s*$)""",
+            amountGroupIndex = 1,
+            merchantGroupIndex = 2,
+            priority = 2,
             isBuiltIn = true
         ),
         // 19. blu by BCA Digital

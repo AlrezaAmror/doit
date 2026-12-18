@@ -46,7 +46,7 @@ class ReviewViewModel @Inject constructor(
     fun approve(
         item: PendingNotificationEntity,
         amountIdr: Long = item.parsedAmountIdr,
-        categorySlug: String = item.suggestedCategorySlug,
+        categorySlug: String = "other",
         accountSlug: String = item.suggestedAccountSlug,
         merchant: String = item.parsedMerchant
     ) {
@@ -61,9 +61,14 @@ class ReviewViewModel @Inject constructor(
         }
     }
 
-    fun approveAll() {
+    fun approveAll(categoryByPendingId: Map<Long, String> = emptyMap()) {
         viewModelScope.launch {
-            uiState.value.pendingItems.forEach { ledgerRepository.approvePendingNotification(it) }
+            uiState.value.pendingItems.forEach { item ->
+                ledgerRepository.approvePendingNotification(
+                    pending = item,
+                    editedCategorySlug = categoryByPendingId[item.id] ?: "other"
+                )
+            }
         }
     }
 
