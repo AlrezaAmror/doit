@@ -135,6 +135,14 @@ fun SettingsScreen(
                     onClick = { NotificationPermissionHelper.requestIgnoreBatteryOptimizations(context) }
                 )
             }
+            if (NotificationPermissionHelper.isXiaomiOrHyperOs()) {
+                Spacer(Modifier.height(6.dp))
+                TerminalButton(
+                    label = "HYPEROS AUTOSTART",
+                    accentColor = TerminalColors.PhosphorGreen,
+                    onClick = { NotificationPermissionHelper.openAutostartSettings(context) }
+                )
+            }
         }
 
         AsciiBox(title = "KEAMANAN (BIOMETRIC / PIN)") {

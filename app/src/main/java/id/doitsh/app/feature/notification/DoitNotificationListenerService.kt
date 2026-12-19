@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -27,13 +28,18 @@ import id.doitsh.app.domain.parser.ParserEngine
 import id.doitsh.app.domain.parser.SensitiveNotificationFilter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -46,19 +52,30 @@ class DoitNotificationListenerService : NotificationListenerService() {
     @Inject lateinit var settingsDataStore: SettingsDataStore
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val instanceId: Long = nextInstanceId.incrementAndGet()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        activeInstanceId = instanceId
         _isServiceConnected.value = true
+        NotificationPermissionHelper.resetAutoForceRebindAttempt()
         serviceScope.launch { enforcePrivacyRetentionPolicy() }
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
-        _isServiceConnected.value = false
+        if (activeInstanceId == instanceId) {
+            _isServiceConnected.value = false
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastDisconnectRebindAtMs >= 5_000L) {
+            lastDisconnectRebindAtMs = now
+            NotificationPermissionHelper.requestRebindIfPermitted(applicationContext)
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        activeInstanceId = instanceId
         _isServiceConnected.value = true
         if (sbn == null) return
         val pkg = sbn.packageName ?: return
@@ -157,11 +174,19 @@ class DoitNotificationListenerService : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        _isServiceConnected.value = false
+        if (activeInstanceId == instanceId) {
+            _isServiceConnected.value = false
+        }
         serviceScope.cancel()
     }
 
     companion object {
+        private val nextInstanceId = AtomicLong(0L)
+        @Volatile
+        private var activeInstanceId: Long = 0L
+        @Volatile
+        private var lastDisconnectRebindAtMs: Long = 0L
+
         private val _isServiceConnected = MutableStateFlow(false)
         val isServiceConnectedFlow: StateFlow<Boolean> = _isServiceConnected.asStateFlow()
 
@@ -180,8 +205,32 @@ class BootCompletedReceiver : BroadcastReceiver() {
 }
 
 object NotificationPermissionHelper {
+    private val autoForceRebindAttempted = AtomicBoolean(false)
+    private val forceRebinding = AtomicBoolean(false)
+
     private fun listenerComponent(context: Context): ComponentName =
         ComponentName(context, DoitNotificationListenerService::class.java)
+
+    fun consumeAutoForceRebindAttempt(): Boolean =
+        autoForceRebindAttempted.compareAndSet(false, true)
+
+    fun resetAutoForceRebindAttempt() {
+        autoForceRebindAttempted.set(false)
+    }
+
+    fun ensureComponentEnabled(context: Context) {
+        runCatching {
+            val pm = context.applicationContext.packageManager
+            val component = listenerComponent(context)
+            if (pm.getComponentEnabledSetting(component) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                pm.setComponentEnabledSetting(
+                    component,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        }
+    }
 
     fun isNotificationAccessGranted(context: Context): Boolean {
         val component = listenerComponent(context)
@@ -207,6 +256,37 @@ object NotificationPermissionHelper {
         context.startActivity(intent)
     }
 
+    fun isXiaomiOrHyperOs(): Boolean {
+        val m = Build.MANUFACTURER.orEmpty().lowercase()
+        val b = Build.BRAND.orEmpty().lowercase()
+        return m.contains("xiaomi") || m.contains("redmi") || m.contains("poco") ||
+            b.contains("xiaomi") || b.contains("redmi") || b.contains("poco")
+    }
+
+    fun openAutostartSettings(context: Context) {
+        val candidates = listOf(
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                )
+            ),
+            Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:${context.packageName}")
+            )
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val opened = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (opened) return
+        }
+    }
+
     fun requestIgnoreBatteryOptimizations(context: Context) {
         val intent = Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -218,10 +298,55 @@ object NotificationPermissionHelper {
     }
 
     fun requestRebindIfPermitted(context: Context): Boolean {
+        ensureComponentEnabled(context)
         if (!isNotificationAccessGranted(context)) return false
+        if (DoitNotificationListenerService.isServiceConnected) return true
         return runCatching {
             NotificationListenerService.requestRebind(listenerComponent(context))
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * Force-rebind untuk mengatasi binding stale di Android (sering terjadi setelah update APK
+     * atau saat OS mengabaikan requestRebind biasa). Toggle komponen DISABLED -> ENABLED dengan
+     * jeda singkat agar NotificationManagerService memutus binding lama dan membuat koneksi baru
+     * tanpa mencabut izin Notification Access user.
+     */
+    suspend fun forceRebindIfPermitted(context: Context): Boolean {
+        val appContext = context.applicationContext
+        ensureComponentEnabled(appContext)
+        if (!isNotificationAccessGranted(appContext)) return false
+        if (DoitNotificationListenerService.isServiceConnected) return true
+
+        if (!forceRebinding.compareAndSet(false, true)) return false
+
+        val pm = appContext.packageManager
+        val component = listenerComponent(appContext)
+        return withContext(NonCancellable + Dispatchers.IO) {
+            try {
+                runCatching {
+                    pm.setComponentEnabledSetting(
+                        component,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    try {
+                        delay(300L)
+                    } finally {
+                        pm.setComponentEnabledSetting(
+                            component,
+                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                            PackageManager.DONT_KILL_APP
+                        )
+                    }
+                    delay(150L)
+                    NotificationListenerService.requestRebind(component)
+                    true
+                }.getOrDefault(false)
+            } finally {
+                forceRebinding.set(false)
+            }
+        }
     }
 }

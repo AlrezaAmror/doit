@@ -87,6 +87,7 @@ fun HomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasAccess = NotificationPermissionHelper.isNotificationAccessGranted(context)
+                manualRebindTick = 0
                 resumeTick++
             }
         }
@@ -95,17 +96,30 @@ fun HomeScreen(
     }
 
     LaunchedEffect(hasAccess, listenerAlive, resumeTick, manualRebindTick) {
-        if (hasAccess && !listenerAlive) {
-            isRebinding = true
-            NotificationPermissionHelper.requestRebindIfPermitted(context)
-            delay(1_800L)
-            isRebinding = false
-        } else {
+        if (!hasAccess || listenerAlive) {
             isRebinding = false
             if (listenerAlive) {
                 manualRebindTick = 0
             }
+            return@LaunchedEffect
         }
+        if (resumeTick == 0 && manualRebindTick == 0) return@LaunchedEffect
+
+        isRebinding = true
+        if (manualRebindTick > 0) {
+            NotificationPermissionHelper.forceRebindIfPermitted(context)
+            delay(2_500L)
+        } else {
+            NotificationPermissionHelper.requestRebindIfPermitted(context)
+            delay(1_500L)
+            if (!DoitNotificationListenerService.isServiceConnected &&
+                NotificationPermissionHelper.consumeAutoForceRebindAttempt()
+            ) {
+                NotificationPermissionHelper.forceRebindIfPermitted(context)
+                delay(2_500L)
+            }
+        }
+        isRebinding = false
     }
 
     val showOfflineBanner = !hasAccess || (!listenerAlive && (!isRebinding || manualRebindTick > 0))
@@ -135,7 +149,11 @@ fun HomeScreen(
                             isRebinding ->
                                 "Menyambungkan ulang NotificationListenerService..."
                             manualRebindTick > 0 ->
-                                "OS belum merespons rebind (sering terjadi setelah update APK/mode hemat daya). Coba matikan lalu nyalakan ulang izin di Settings."
+                                if (NotificationPermissionHelper.isXiaomiOrHyperOs()) {
+                                    "OS (HyperOS/MIUI) memblokir rebind otomatis. Aktifkan 'Background autostart' & baterai 'Tanpa pembatasan', atau matikan-nyalakan izin di Settings."
+                                } else {
+                                    "OS belum merespons rebind (sering terjadi setelah update APK/mode hemat daya). Coba matikan lalu nyalakan ulang izin di Settings."
+                                }
                             else ->
                                 "NotificationListenerService dimatikan OS. Ketuk REBIND atau cek pengecualian baterai."
                         },
@@ -159,7 +177,10 @@ fun HomeScreen(
                                 accentColor = TerminalColors.Amber,
                                 onClick = {
                                     if (!isRebinding) {
-                                        manualRebindTick++
+                                        hasAccess = NotificationPermissionHelper.isNotificationAccessGranted(context)
+                                        if (hasAccess) {
+                                            manualRebindTick++
+                                        }
                                     }
                                 }
                             )
@@ -171,6 +192,16 @@ fun HomeScreen(
                                 }
                             )
                         }
+                    }
+                    if (hasAccess && NotificationPermissionHelper.isXiaomiOrHyperOs()) {
+                        Spacer(Modifier.height(6.dp))
+                        TerminalButton(
+                            label = "HYPEROS AUTOSTART",
+                            accentColor = TerminalColors.PhosphorGreen,
+                            onClick = {
+                                NotificationPermissionHelper.openAutostartSettings(context)
+                            }
+                        )
                     }
                 }
             }
