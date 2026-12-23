@@ -18,6 +18,9 @@ interface NotificationInboxDao {
     @Query("SELECT COUNT(*) FROM pending_notifications WHERE status = 'PENDING'")
     fun observePendingCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM pending_notifications WHERE status = 'PENDING'")
+    suspend fun getPendingCountOnce(): Int
+
     @Query("SELECT * FROM pending_notifications WHERE id = :id LIMIT 1")
     suspend fun findPendingById(id: Long): PendingNotificationEntity?
 

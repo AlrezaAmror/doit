@@ -233,7 +233,7 @@ fun HomeScreen(
                     IconButton(onClick = onToggleHideNetWorth) {
                         Icon(
                             imageVector = if (uiState.hideNetWorth) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = if (uiState.hideNetWorth) "Tampilkan Total Net Worth" else "Sembunyikan Total Net Worth",
+                            contentDescription = if (uiState.hideNetWorth) "Tampilkan Ringkasan Saldo" else "Sembunyikan Ringkasan Saldo",
                             tint = TerminalColors.Cyan
                         )
                     }
@@ -246,7 +246,7 @@ fun HomeScreen(
                     Column {
                         Text("MASUK (BLN)", fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, color = TerminalColors.MutedText)
                         Text(
-                            text = CurrencyFormatter.formatIdr(uiState.monthIncomeIdr, showPlusSign = true),
+                            text = if (uiState.hideNetWorth) "+Rp ****" else CurrencyFormatter.formatIdr(uiState.monthIncomeIdr, showPlusSign = true),
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
@@ -256,7 +256,7 @@ fun HomeScreen(
                     Column(horizontalAlignment = Alignment.End) {
                         Text("KELUAR (BLN)", fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, color = TerminalColors.MutedText)
                         Text(
-                            text = "-${CurrencyFormatter.formatIdr(uiState.monthExpenseIdr)}",
+                            text = if (uiState.hideNetWorth) "-Rp ****" else "-${CurrencyFormatter.formatIdr(uiState.monthExpenseIdr)}",
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,

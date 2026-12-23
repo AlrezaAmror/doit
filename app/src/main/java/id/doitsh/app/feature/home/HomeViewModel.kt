@@ -8,11 +8,13 @@ import id.doitsh.app.core.database.entity.TransactionEntity
 import id.doitsh.app.core.database.entity.TransactionSource
 import id.doitsh.app.core.database.entity.TransactionType
 import id.doitsh.app.core.datastore.SettingsDataStore
-import id.doitsh.app.core.util.CurrencyFormatter
 import id.doitsh.app.core.util.DateTimeUtil
 import id.doitsh.app.data.remote.DeepSeekClient
 import id.doitsh.app.data.remote.DoitChatMessage
 import id.doitsh.app.data.repository.LedgerRepository
+import id.doitsh.app.domain.ai.DoitAiContextBuilder
+import id.doitsh.app.domain.ai.DoitAiGuardrail
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +41,7 @@ data class DoitAiChatState(
     val messages: List<DoitChatMessage> = listOf(
         DoitChatMessage(
             role = "assistant",
-            content = "Halo! Saya doit.ai. Tanyakan ringkasan pengeluaran bulan ini, cek saldo dompet, atau minta tips hemat berdasarkan ledger Anda."
+            content = "Halo! Saya doit.ai, asisten khusus keuangan pribadi Anda. Tanyakan ringkasan keuangan hari ini atau bulan ini, cek saldo dompet, budget, atau minta tips hemat berdasarkan ledger Anda."
         )
     ),
     val errorMessage: String? = null
@@ -117,6 +119,18 @@ class HomeViewModel @Inject constructor(
         if (trimmed.isBlank() || _chatState.value.isLoading) return
 
         val updatedHistory = _chatState.value.messages + DoitChatMessage("user", trimmed)
+        val localRefusal = DoitAiGuardrail.getLocalRefusalOrNull(trimmed)
+        if (localRefusal != null) {
+            _chatState.update {
+                it.copy(
+                    messages = updatedHistory + DoitChatMessage("assistant", localRefusal),
+                    isLoading = false,
+                    errorMessage = null
+                )
+            }
+            return
+        }
+
         _chatState.update {
             it.copy(
                 messages = updatedHistory,
@@ -125,41 +139,39 @@ class HomeViewModel @Inject constructor(
             )
         }
 
-        val snapshot = uiState.value
-        val ledgerSummary = buildString {
-            appendLine("Total Net Worth: ${CurrencyFormatter.formatIdr(snapshot.totalNetWorthIdr)}")
-            appendLine("Pemasukan Bulan Ini: ${CurrencyFormatter.formatIdr(snapshot.monthIncomeIdr)}")
-            appendLine("Pengeluaran Bulan Ini: ${CurrencyFormatter.formatIdr(snapshot.monthExpenseIdr)}")
-            appendLine("Notifikasi Pending di Inbox: ${snapshot.pendingNotificationCount}")
-            appendLine("Saldo Akun:")
-            snapshot.accounts.forEach { acc ->
-                appendLine("- @${acc.slug} (${acc.name}): ${CurrencyFormatter.formatIdr(acc.balanceIdr)}")
-            }
-            appendLine("Transaksi Terbaru:")
-            snapshot.recentTransactions.forEach { tx ->
-                val sign = if (tx.type == TransactionType.INCOME) "+" else "-"
-                appendLine("- $sign${CurrencyFormatter.formatIdr(tx.amountIdr)} | ${tx.merchantOrNote} | #${tx.categorySlug}")
-            }
-        }
-
         viewModelScope.launch {
-            deepSeekClient.chatWithDoitAi(updatedHistory, ledgerSummary)
-                .onSuccess { reply ->
-                    _chatState.update {
-                        it.copy(
-                            isLoading = false,
-                            messages = it.messages + DoitChatMessage("assistant", reply)
-                        )
-                    }
+            try {
+                val nowMs = System.currentTimeMillis()
+                val accounts = ledgerRepository.getAccountsOnce()
+                val allTransactions = ledgerRepository.getAllTransactionsOnce()
+                val monthBudgets = ledgerRepository.getBudgetsForMonthOnce(DateTimeUtil.currentYearMonth())
+                val pendingCount = ledgerRepository.getPendingCountOnce()
+
+                val ledgerSummary = DoitAiContextBuilder.buildLedgerSummary(
+                    nowMs = nowMs,
+                    accounts = accounts,
+                    allTransactions = allTransactions,
+                    monthBudgets = monthBudgets,
+                    pendingNotificationCount = pendingCount
+                )
+
+                val reply = deepSeekClient.chatWithDoitAi(updatedHistory, ledgerSummary).getOrThrow()
+                _chatState.update {
+                    it.copy(
+                        isLoading = false,
+                        messages = it.messages + DoitChatMessage("assistant", reply)
+                    )
                 }
-                .onFailure { err ->
-                    _chatState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = err.message ?: "Gagal menghubungi doit.ai"
-                        )
-                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                _chatState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = err.message ?: "Gagal menghubungi doit.ai"
+                    )
                 }
+            }
         }
     }
 

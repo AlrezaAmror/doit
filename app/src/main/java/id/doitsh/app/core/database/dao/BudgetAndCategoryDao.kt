@@ -22,6 +22,9 @@ interface BudgetAndCategoryDao {
     @Query("SELECT * FROM budgets WHERE yearMonth = :yearMonth ORDER BY categorySlug ASC")
     fun observeBudgetsForMonth(yearMonth: String): Flow<List<BudgetEntity>>
 
+    @Query("SELECT * FROM budgets WHERE yearMonth = :yearMonth ORDER BY categorySlug ASC")
+    suspend fun getBudgetsForMonthOnce(yearMonth: String): List<BudgetEntity>
+
     @Query("SELECT * FROM budgets WHERE categorySlug = :categorySlug AND yearMonth = :yearMonth LIMIT 1")
     suspend fun getBudget(categorySlug: String, yearMonth: String): BudgetEntity?
 

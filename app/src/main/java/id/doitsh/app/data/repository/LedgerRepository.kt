@@ -42,6 +42,12 @@ class LedgerRepository @Inject constructor(
     fun observePendingCount() = inboxDao.observePendingCount()
     fun observeUnparsedLogs() = inboxDao.observeUnparsedLogs()
 
+    suspend fun getAccountsOnce(): List<AccountEntity> = accountDao.getAllOnce()
+    suspend fun getAllTransactionsOnce(): List<TransactionEntity> = transactionDao.getAllOnce()
+    suspend fun getBudgetsForMonthOnce(yearMonth: String = DateTimeUtil.currentYearMonth()): List<BudgetEntity> =
+        budgetDao.getBudgetsForMonthOnce(yearMonth)
+    suspend fun getPendingCountOnce(): Int = inboxDao.getPendingCountOnce()
+
     suspend fun recordTransaction(
         accountSlug: String,
         type: TransactionType,
